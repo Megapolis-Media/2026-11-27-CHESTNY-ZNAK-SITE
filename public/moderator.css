@@ -157,6 +157,12 @@ button:disabled, select:disabled { cursor: not-allowed; opacity: .48; }
 .sector-option[aria-pressed="true"] small { color: #f5d490; }
 .draw-actions, .voice-actions, .table-actions { display: flex; align-items: center; gap: 8px; }
 .draw-actions { margin-top: 10px; }
+.sound-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sound-actions [aria-pressed="true"] { color: var(--gold); border-color: var(--gold-line); background: #2a271e; }
+.sound-volume { display: grid; grid-template-columns: auto minmax(80px, 1fr) 4ch; align-items: center; gap: 12px; margin-top: 14px; }
+.sound-volume label { color: var(--muted); font-size: .875rem; }
+.sound-volume input { width: 100%; margin: 0; accent-color: var(--gold); }
+.sound-volume output { color: var(--gold); text-align: right; font: .8rem/1.2 var(--mono); }
 .draw-actions .button-stop { min-width: 112px; }
 .result {
   display: flex;

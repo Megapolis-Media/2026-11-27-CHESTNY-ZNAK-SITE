@@ -86,7 +86,7 @@ const coolGlass = {
 const shellGlass = {
   ...coolGlass,
   opacity: 0.92,
-  depth: '#79808b24',
+  depth: '#62708633',
   reflection: '#f9fbff93',
   innerRim: '#fffff9d1',
   bevel: '#ffffffd3',
@@ -121,9 +121,9 @@ const litGlass = {
 
 const steel = material(129, 133, 145, '#e7edf7d6', '#fffaf0db', 0, false, true, coolGlass);
 const silver = material(202, 205, 215, '#f7faffed', '#fffffaf2', 0, false, true, coolGlass);
-const crystal = material(190, 194, 201, '#edf0f9e3', '#fffce9f7', 0, false, true, shellGlass);
+const crystal = material(186, 194, 204, '#edf0f9e3', '#fffce9f7', 0, false, true, shellGlass);
 const paleCrystal = material(230, 231, 236, '#f7f8fff0', '#fffbe4f8', 0, false, true, shellGlass);
-const tintedCrystal = material(151, 156, 168, '#d8dfeccb', '#faf3d8e5', 0, false, true, shellGlass);
+const tintedCrystal = material(133, 142, 156, '#d8dfeccb', '#faf3d8e5', 0, false, true, shellGlass);
 const goldCrystal = material(252, 216, 11, '#fff26ef0', '#fffac1f3', 0, false, true, goldShellGlass);
 const goldTile = material(255, 232, 24, '#fff897f2', '#fffcddfc', 0, false, true, goldShellGlass);
 const copper = material(205, 165, 16, '#ffe67be0', '#fff5b4e9', 0, false, true, amberGlass);
@@ -429,10 +429,10 @@ function makeMetalSphere(tone, phase) {
       const sky = 0.30 + 0.25 * rot + clamp(lightHeight + 0.20) * 0.19;
       const specular = satin ? glow * 0.58 : panel * 0.65 + glow * 0.12;
       const metal = sky * (1 - horizon * (satin ? 0.29 : 0.70)) + floor * 0.36 + specular - grout;
-      const contrast = 0.43 + (metal - 0.43) * (satin ? 1.10 : 1.17);
+      const contrast = 0.43 + (metal - 0.43) * (satin ? 1.16 : 1.24);
       const shoulder = Math.max(0, contrast - 0.86);
       // Yellow lacquer keeps a bright body instead of reflecting a dark metallic horizon.
-      const exposure = yellow ? 0.79 + face * 0.14 + y * 0.06
+      const exposure = yellow ? 0.68 + face * 0.24 + y * 0.09
         : gold ? contrast : contrast - shoulder + shoulder / (1 + shoulder * 6.7);
       const glint = yellow ? Math.exp(-((x + 0.33) ** 2 * 85 + (y - 0.42) ** 2 * 95)) * 0.72 : 0;
       const sparkle = satin ? 0 : clamp((panel - 0.72) * 3.3) * (gold ? 0.14 : 0.032);

@@ -1,5 +1,6 @@
 import { createAudioInput, listAudioInputs } from './audio.js';
 import { csvTemplate, readWishes } from './wishes.js';
+import { createSoundtrack } from './soundtrack.js';
 
 const byId = (id) => document.getElementById(id);
 const audioInput = byId('audio-input');
@@ -10,6 +11,10 @@ const voiceMeter = byId('voice-meter');
 const tableFile = byId('table-file');
 const backgroundBrightness = byId('background-brightness');
 const backgroundBrightnessValue = byId('background-brightness-value');
+const soundToggle = byId('sound-toggle');
+const soundTest = byId('sound-test');
+const soundVolume = byId('sound-volume');
+let soundStatus = { enabled: false, loading: false };
 const defaultBackgroundBrightness = 54;
 const backgroundUpdateMs = 75;
 const modeButtons = [...document.querySelectorAll('[data-mode].mode-option')];
@@ -72,6 +77,46 @@ const audio = createAudioInput({
   },
 });
 
+const soundtrack = createSoundtrack({
+  reducedMotion: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  onStatus(status) {
+    soundStatus = status;
+    showFeedback('sound', status.error);
+    renderSound();
+  },
+});
+
+function renderSound() {
+  const { enabled, loading } = soundStatus;
+  soundToggle.setAttribute('aria-pressed', String(enabled));
+  soundToggle.disabled = !connected && !enabled && !loading;
+  soundToggle.querySelector('span').textContent = loading ? 'Отменить загрузку' : enabled ? 'Выключить звук' : 'Включить звук';
+  soundTest.disabled = !connected || !enabled;
+  const label = byId('sound-status');
+  label.dataset.active = String(enabled);
+  label.textContent = loading ? 'Загрузка…' : enabled ? connected ? 'Включён' : 'Нет связи' : 'Выключен';
+}
+
+function setSoundVolume(value) {
+  const percent = Math.min(100, Math.max(0, Number(value)));
+  if (!Number.isFinite(percent)) return;
+  soundVolume.value = String(percent);
+  soundVolume.setAttribute('aria-valuetext', `${percent}%`);
+  byId('sound-volume-value').textContent = `${percent}%`;
+  soundtrack.setVolume(percent / 100);
+}
+
+try { setSoundVolume(Number(localStorage.getItem('wish-tree-sound-volume') ?? 70)); } catch { setSoundVolume(70); }
+soundVolume.addEventListener('input', () => {
+  setSoundVolume(soundVolume.valueAsNumber);
+  try { localStorage.setItem('wish-tree-sound-volume', soundVolume.value); } catch { /* Optional local preference. */ }
+});
+soundToggle.addEventListener('click', () => {
+  if (soundtrack.enabled || soundtrack.loading) soundtrack.disable();
+  else void soundtrack.enable();
+});
+soundTest.addEventListener('click', () => soundtrack.test());
+
 function showFeedback(area, message = '', ok = false) {
   const feedback = byId(`${area}-feedback`);
   feedback.textContent = message;
@@ -82,6 +127,7 @@ function showFeedback(area, message = '', ok = false) {
 function showConnection(value, label) {
   if (connected !== value) {
     connected = value;
+    soundtrack.setConnected(value);
     byId('connection').dataset.connected = String(value);
     if (!value && state?.testAudio) clearVoiceMeter();
     renderControls();
@@ -111,6 +157,7 @@ function renderControls() {
   orientationButtons.forEach((button) => setPressed(button, state?.orientation === Number(button.dataset.orientation), !ready));
   aspectButtons.forEach((button) => setPressed(button, state?.aspect === button.dataset.aspect, !ready));
   backgroundBrightness.disabled = !connected || !state;
+  renderSound();
 
   const active = audio.active;
   const testing = Boolean(state?.testAudio);
@@ -132,6 +179,7 @@ function applyState(next) {
   const previous = state;
   revision = next.revision;
   state = next;
+  soundtrack.updateState(next);
   if (!next.voice && previous?.voice && !micPending) stopCapture();
   if (previous?.testAudio !== next.testAudio) {
     clearVoiceMeter();
@@ -428,6 +476,7 @@ const captureTimer = setInterval(() => {
 }, 50);
 window.addEventListener('pagehide', () => {
   stopCapture();
+  soundtrack.dispose();
   stream.close();
   clearInterval(captureTimer);
 });

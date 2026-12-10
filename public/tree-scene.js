@@ -1,4 +1,5 @@
 import { createVoxelAudio } from './voxel-audio.js';
+import { SPACE_SCAN_PERIOD } from './scene-timing.js';
 import {
   createVoxelProjection, createVoxelTree, VOXEL_ACCENT_COUNT, VOXEL_ACCENTS_PER_SHELF,
   VOXEL_FRAME_RATE, VOXEL_SHELVES,
@@ -22,7 +23,6 @@ const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 const sway = (phase) => Math.sin(TAU * phase);
 const cycle = (phase) => .5 - .5 * Math.cos(TAU * phase);
 const CROWN_Y = 967;
-const SPACE_SCAN_PERIOD = 5.4;
 const danceWeights = [
   [0, 0],
   [.09, -.93], [.153, -.31], [.225, -1],
@@ -178,12 +178,12 @@ function makeHalo(color) {
 
 function paintBackdrop(context, width, height, bright) {
   const base = context.createLinearGradient(0, 0, width * 0.18, height);
-  base.addColorStop(0, bright ? '#9d9da0' : '#303033');
-  base.addColorStop(.55, bright ? '#97979a' : '#2c2d30');
-  base.addColorStop(1, bright ? '#85868a' : '#1f2022');
+  base.addColorStop(0, bright ? '#85888e' : '#202227');
+  base.addColorStop(.55, bright ? '#7e8289' : '#1b1e23');
+  base.addColorStop(1, bright ? '#6d737c' : '#12151a');
   context.fillStyle = base;
   context.fillRect(0, 0, width, height);
-  glow(context, width * .49, height * .34, Math.max(1, height * .58), '222,221,216', bright ? .13 : .055);
+  glow(context, width * .49, height * .34, Math.max(1, height * .58), '222,221,216', bright ? .10 : .035);
 
   const vignette = context.createRadialGradient(
     width * .5, height * .47, height * .17, width * .5, height * .47, height * .65,

@@ -1,7 +1,11 @@
 import { createTreeScene } from './tree-scene.js';
+import {
+  SELECTION_MS, EARLY_STOP_ROLL_MS, BRAKE_TIMES, BRAKE_SETTLE_MS, ORNAMENT_SCAN_MS, RESULT_TEXT_DELAY_MS,
+} from './scene-timing.js';
 
 const byId = (id) => document.getElementById(id);
 const stage = byId('stage');
+stage.style.setProperty('--result-text-delay', `${RESULT_TEXT_DELAY_MS}ms`);
 const scene = createTreeScene(byId('tree'));
 const sectorLabel = byId('sector');
 const sectorName = document.createElement('span');
@@ -27,11 +31,6 @@ const MAX_NUMBER = NUMBERS_PER_SECTOR * SECTOR_COUNT;
 const DEFAULT_BACKGROUND_BRIGHTNESS = 54;
 const REEL_INTERVALS = [214, 172, 137];
 const REEL_PHASES = [.15, .44, .77];
-const SELECTION_MS = 1250;
-const EARLY_STOP_ROLL_MS = 200;
-const BRAKE_TIMES = [760, 1120, 1490];
-const BRAKE_SETTLE_MS = 130;
-const ORNAMENT_SCAN_MS = 980;
 const MIN_TEXT_SIZE = 2.2;
 const MAX_TEXT_SIZE = 2.85;
 const ACTIVE_AUDIO_MS = 220;

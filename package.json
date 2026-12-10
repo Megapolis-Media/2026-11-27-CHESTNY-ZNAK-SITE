@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "build:portable": "node scripts/build-portable.mjs"
+    "build:portable": "node scripts/build-portable.mjs",
+    "build:soundtrack": "node scripts/build-soundtrack.mjs",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"

@@ -288,7 +288,7 @@ body.hide-pointer { cursor: none; }
   opacity: 1;
   visibility: visible;
   transform: translateY(0);
-  transition-delay: 640ms;
+  transition-delay: var(--result-text-delay, 640ms);
 }
 
 .result-copy {

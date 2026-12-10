@@ -11,6 +11,9 @@ const files = new Set([
   '/visualizers.js', '/favicon.svg',
   '/moderator.html', '/moderator.css', '/moderator.js', '/wishes.js', '/event-icon.svg',
   '/display.html', '/display.css', '/display.js', '/tree-scene.js', '/voxel-tree.js', '/voxel-audio.js',
+  '/scene-timing.js', '/soundtrack.js',
+  '/sound-scan.ogg', '/sound-dance.ogg', '/sound-roll-start.wav', '/sound-roll-loop.wav',
+  '/sound-roll-stop.ogg', '/sound-reveal.ogg', '/sound-wish.ogg', '/sound-return.wav',
 ]);
 const pages = new Map([
   ['/', '/moderator.html'],
@@ -23,6 +26,8 @@ const mimeTypes = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
 };
 
 if (!Number.isInteger(port) || port < (portable ? 0 : 1) || port > 65535) {

@@ -106,9 +106,14 @@ def render_clips(directory, fps, percentage, samples):
             if index in (0, count - 1):
                 shutil.copyfile(anchor, path)
             elif name == 'calm':
-                travel = (1 - math.cos(math.tau * phase)) / 2
-                set_frame(scene, neutral + (dance_start - neutral) * .67 * travel)
-                render_frame(scene, path, badges)
+                mirrored = count - 1 - index
+                if index > mirrored:
+                    # The return trip samples exactly the same poses and lighting.
+                    shutil.copyfile(target / f'{mirrored:04d}.png', path)
+                else:
+                    travel = (1 - math.cos(math.tau * phase)) / 2
+                    set_frame(scene, neutral + (dance_start - neutral) * .67 * travel)
+                    render_frame(scene, path, badges)
             else:
                 strength = smooth(phase / .12) * smooth((1 - phase) / .16)
                 scene['video_motion_weight'] = strength

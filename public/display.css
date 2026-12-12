@@ -39,8 +39,7 @@ body.hide-pointer { cursor: none; }
   opacity: 0;
 }
 
-.stage[data-video-phase="calm"] .tree-video[data-clip="calm"],
-.stage[data-video-phase="dance"] .tree-video[data-clip="dance"] {
+.tree-video[data-visible="true"] {
   opacity: 1;
 }
 

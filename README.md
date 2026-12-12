@@ -46,18 +46,18 @@ $env:WISH_TREE_VIDEO = '1'
 node server.js
 ```
 
-Кнопка **Открыть дисплей** на пульте и его предпросмотр загрузят металлическую ёлку с фиксированной камерой. Фоновая петля длится 3 секунды. По команде пульта дождитесь ближайшего стыка. Танец длится 5 секунд и в конце возвращается к фону. Начальные и конечные кадры обеих фаз взяты из одного кадра Cycles.
+Кнопка **Открыть дисплей** на пульте и его предпросмотр загрузят металлическую ёлку с фиксированной камерой. Фоновая петля длится 3 секунды. Танец длится 5 секунд, начинается на ближайшем стыке и возвращается к фону. Движение бликов проходит через стык в одном направлении. Дисплей заранее запускает соседний видеоплеер и в момент стыка переключает видимый кадр.
 
 Сканер, эквалайзер, шар и пробное выделение пяти секторов работают поверх видео. Яркость фона задана при рендере. Ролики H.264 имеют разрешение 1080 × 1920, частоту 24 кадра/с и формат 9:16. При выборе 3:5 видео вписывается с полями по бокам.
 
 Для повторного рендера используйте металлическую сцену с маркерами `Neutral source pose`, `Dance` и `Return to idle`. Скрипт Blender 4.4 использует OptiX и сохраняет PNG по кадрам в `work`. Частота кодирования MP4 должна совпадать с параметром частоты кадров скрипта.
 
 ```powershell
-blender --background 'metal.blend' --python-exit-code 17 --python tools/Render-WishTreeVideo.py -- 'work/video-frames-fhd' 24 150 20
+blender --background 'metal.blend' --python-exit-code 17 --python tools/Render-WishTreeVideo.py -- 'work/video-frames-forward' 24 150 20
 foreach ($clip in 'calm', 'dance') {
-    ffmpeg -y -framerate 24 -start_number 0 -i "work/video-frames-fhd/$clip/%04d.png" -an -c:v libx264 -preset slow -crf 15 -g 24 -color_primaries bt709 -colorspace bt709 -color_trc bt709 -vf 'scale=out_color_matrix=bt709,setsar=1' -pix_fmt yuv420p -movflags +faststart "public/tree-video-$clip.mp4"
+    ffmpeg -y -framerate 24 -start_number 0 -i "work/video-frames-forward/$clip/%04d.png" -an -c:v libx264 -preset slow -level:v 5.0 -qp 12 -g 1 -bf 0 -x264-params 'ipratio=1:pbratio=1:aq-mode=0:mbtree=0' -color_primaries bt709 -colorspace bt709 -color_trc bt709 -vf 'scale=out_color_matrix=bt709,setsar=1' -pix_fmt yuv420p -movflags +faststart "public/tree-video-$clip.mp4"
 }
-Copy-Item 'work/video-frames-fhd/anchor.png' 'public/tree-video-poster.png'
+Copy-Item 'work/video-frames-forward/calm/0000.png' 'public/tree-video-poster.png'
 ```
 
 Скрипт `tools/Match-WishTreeLogos.py` приводит таблички к палитре PDF и единому видимому размеру 56 × 56 пикселей при высоте кадра 1280 пикселей. Аргументы после `--` задают версию `metal` или `pdf`, путь к копии `.blend` и путь к контрольному PNG (`-`, чтобы пропустить PNG).

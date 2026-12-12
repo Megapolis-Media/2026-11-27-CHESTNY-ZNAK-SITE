@@ -26,6 +26,8 @@ const maximumAudioBytes = 128 * 1024;
 const maximumStreams = 48;
 const heartbeatMs = 15000;
 const danceDurationMs = 5000;
+const videoLoopMs = 3000;
+export const videoDisplayEnabled = process.env.WISH_TREE_VIDEO === '1';
 const testAudioIntervalMs = 45;
 const testFrame = {
   level: 0,
@@ -47,6 +49,7 @@ let state = {
   backgroundBrightness: 54,
   ...clearDraw,
   ...clearDance,
+  ...(videoDisplayEnabled ? { videoIdleStartedAt: Date.now() } : {}),
   drawId: 0,
   tableCount: 0,
   tableName: '',
@@ -258,15 +261,21 @@ function requireChoice(value, choices, message) {
 }
 
 function beginDance() {
-  const danceStartedAt = Date.now();
+  const now = Date.now();
+  const elapsed = now - state.videoIdleStartedAt;
+  const danceStartedAt = videoDisplayEnabled
+    ? state.videoIdleStartedAt + (Math.floor(elapsed / videoLoopMs) + 1) * videoLoopMs
+    : now;
   const danceEndsAt = danceStartedAt + danceDurationMs;
   const timer = setTimeout(() => {
     void enqueueChange(() => {
       if (danceTimer !== timer || state.mode !== 'dance' || state.danceEndsAt !== danceEndsAt) return;
       danceTimer = undefined;
-      updateState({ mode: 'calm', ...clearDance });
+      updateState({ mode: 'calm', ...clearDance,
+        ...(videoDisplayEnabled ? { videoIdleStartedAt: danceEndsAt } : {}),
+      });
     }).catch((error) => console.error('Не удалось завершить танец.', error.message));
-  }, danceDurationMs);
+  }, danceEndsAt - now);
   danceTimer = timer;
   timer.unref();
   return updateState({ mode: 'dance', danceStartedAt, danceEndsAt });

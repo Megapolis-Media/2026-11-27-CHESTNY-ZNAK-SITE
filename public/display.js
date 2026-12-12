@@ -1,8 +1,12 @@
 import { createTreeScene } from './tree-scene.js';
+import { createVideoTree } from './video-tree.js';
 
 const byId = (id) => document.getElementById(id);
 const stage = byId('stage');
-const scene = createTreeScene(byId('tree'));
+const options = new URLSearchParams(location.search);
+const scene = options.get('renderer') === 'video'
+  ? createVideoTree(stage, byId('tree'))
+  : createTreeScene(byId('tree'));
 const sectorLabel = byId('sector');
 const sectorName = document.createElement('span');
 const sectorRange = document.createElement('span');
@@ -18,7 +22,7 @@ const resultText = byId('result-text');
 const resultPage = byId('result-page');
 const announcement = byId('announcement');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const preview = new URLSearchParams(location.search).get('preview') === '1';
+const preview = options.get('preview') === '1';
 
 const MODES = new Set(['calm', 'scan', 'dance', 'drawing', 'result']);
 const SECTOR_COUNT = 5;

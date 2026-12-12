@@ -1,13 +1,12 @@
 import { createVoxelAudio } from './voxel-audio.js';
 import {
   createVoxelProjection, createVoxelTree, VOXEL_ACCENT_COUNT, VOXEL_ACCENTS_PER_SHELF,
-  VOXEL_FRAME_RATE, VOXEL_SHELVES,
+  TREE_SCALE_Y, VOXEL_FRAME_RATE, VOXEL_SHELVES,
 } from './voxel-tree.js';
 
 const WIDTH = 720;
 const HEIGHT = 1280;
 const CENTER = WIDTH / 2;
-const TREE_SCALE_Y = .86;
 const TREE_OFFSET_Y = 28;
 const DEFAULT_BACKGROUND = 54;
 const SNOW_TOP = 877;
@@ -595,7 +594,7 @@ function corners(context, x, y, halfWidth, halfHeight, size) {
   context.stroke();
 }
 
-function drawSpaceScan(context, width, height, time, strength, reducedMotion) {
+export function drawSpaceScan(context, width, height, time, strength, reducedMotion) {
   const phase = time / SPACE_SCAN_PERIOD;
   const progress = reducedMotion ? .5 : cycle(phase);
   const direction = reducedMotion ? 0 : sway(phase);

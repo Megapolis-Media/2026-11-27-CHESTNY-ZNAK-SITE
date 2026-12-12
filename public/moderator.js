@@ -57,6 +57,7 @@ let lastMeterAt = -Infinity;
 let sendingAudio = false;
 let audioOffline = false;
 let voiceCommands = Promise.resolve();
+let danceStatusTimer;
 
 const audio = createAudioInput({
   onFrame() {
@@ -110,7 +111,8 @@ function renderControls() {
   voiceVisualizer.disabled = !ready;
   orientationButtons.forEach((button) => setPressed(button, state?.orientation === Number(button.dataset.orientation), !ready));
   aspectButtons.forEach((button) => setPressed(button, state?.aspect === button.dataset.aspect, !ready));
-  backgroundBrightness.disabled = !connected || !state;
+  backgroundBrightness.disabled = !connected || !state || Number.isFinite(state.videoIdleStartedAt);
+  backgroundBrightness.title = Number.isFinite(state?.videoIdleStartedAt) ? 'Яркость фона записана в видео' : '';
 
   const active = audio.active;
   const testing = Boolean(state?.testAudio);
@@ -138,7 +140,12 @@ function applyState(next) {
     voiceMeter.setAttribute('aria-label', next.testAudio ? 'Уровень тестового сигнала' : 'Уровень микрофона');
   }
   const modeStatus = byId('mode-status');
-  modeStatus.textContent = modeNames[next.mode];
+  clearTimeout(danceStatusTimer);
+  const untilDance = next.mode === 'dance' ? next.danceStartedAt - Date.now() : 0;
+  modeStatus.textContent = untilDance > 0 ? 'Танец на ближайшем стыке' : modeNames[next.mode];
+  if (untilDance > 0) {
+    danceStatusTimer = setTimeout(() => { modeStatus.textContent = modeNames.dance; }, untilDance);
+  }
   modeStatus.dataset.mode = next.mode;
   voiceVisualizer.value = next.visualizer === 'orb' ? 'orb' : 'spectrum';
   if (requestedBrightness === null) renderBackgroundBrightness(next.backgroundBrightness ?? defaultBackgroundBrightness);

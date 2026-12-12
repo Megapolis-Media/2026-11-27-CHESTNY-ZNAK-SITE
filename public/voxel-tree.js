@@ -8,6 +8,8 @@ const SIN_PITCH = Math.sin(CAMERA_PITCH);
 const COS_PITCH = Math.cos(CAMERA_PITCH);
 
 export const VOXEL_FRAME_RATE = 32;
+export const TREE_SCALE_Y = 0.86;
+const BADGE_SIZE = 56;
 const MAX_CUBE_LIFT = 84;
 const MAX_CUBE_OFFSET = 48;
 const MAX_SHELF_LIFT = 48;
@@ -131,7 +133,6 @@ const amber = material(255, 205, 14, '#ffe857f0', '#fff5c3f6', 0.34, false, true
 const bright = material(255, 230, 38, '#fff783f6', '#fffbdffb', 0.57, false, true, litGlass);
 const starGold = material(255, 220, 14, '#fff67a', '#fffec7', 0.11);
 const starBright = material(255, 244, 83, '#fffbc6', '#ffffec', 0.15);
-const badgeMaterial = material(222, 176, 21, '#ffed6b', '#fff8c2', 0.58, true, true, amberGlass);
 const gemGold = material(227, 197, 15, '#fff596', '#fffde4', 0, false, false);
 const gemSilver = material(220, 225, 233, '#fffdf5', '#ffffff', 0, false, false);
 
@@ -169,50 +170,42 @@ function traceInset(context, points, inset) {
 }
 
 const badgeMark = [
-  [[0.24, 0.39], [0.24, 0.24], [0.39, 0.24]],
-  [[0.61, 0.24], [0.76, 0.24], [0.76, 0.39]],
-  [[0.76, 0.61], [0.76, 0.76], [0.61, 0.76]],
-  [[0.39, 0.76], [0.24, 0.76], [0.24, 0.61]],
-  [[0.36, 0.51], [0.46, 0.62], [0.65, 0.39]],
+  [[0.22, 0.38], [0.22, 0.22], [0.38, 0.22]],
+  [[0.62, 0.22], [0.78, 0.22], [0.78, 0.38]],
+  [[0.78, 0.62], [0.78, 0.78], [0.62, 0.78]],
+  [[0.38, 0.78], [0.22, 0.78], [0.22, 0.62]],
+  [[0.33, 0.48], [0.465, 0.61], [0.65, 0.385]],
 ];
 
-function paintBadge(context, [a, b, c, d], light) {
-  // Read each side from its upper-left corner so the check follows the cube without flipping.
-  const points = a.worldY === b.worldY ? [d, c, b, a] : [c, b, a, d];
-  traceInset(context, points, 0.108);
-  context.fillStyle = '#6f5707';
-  context.fill();
-  context.strokeStyle = light > 0.35 ? '#fffee2' : '#fff2b0';
-  context.lineWidth = 2.45;
-  context.stroke();
-  traceInset(context, points, 0.17);
-  context.fillStyle = '#312709';
-  context.fill();
-  context.strokeStyle = '#f0c61a';
-  context.lineWidth = 1.15;
-  context.stroke();
-
-  const [upperLeft, upperRight, lowerRight] = points;
-  const width = Math.hypot(upperRight.x - upperLeft.x, upperRight.y - upperLeft.y);
-  const height = Math.hypot(lowerRight.x - upperRight.x, lowerRight.y - upperRight.y);
-  const strokeWidth = clamp(Math.min(width, height) * 0.054, 0.32, 4.3);
-
+function paintBadge(context, width, height, scan = 0, shade = 0) {
+  const yellow = '#ecee24';
   context.save();
+  context.scale(width, height);
+  context.beginPath();
+  context.roundRect(0, 0, 1, 1, .16);
+  context.fillStyle = yellow;
+  context.fill();
   context.clip();
+  context.beginPath();
+  context.roundRect(.10, .10, .80, .80, .10);
+  context.fillStyle = '#606365';
+  context.fill();
   context.lineCap = 'round';
+  context.lineJoin = 'round';
   context.beginPath();
   for (const [start, corner, end] of badgeMark) {
-    pointOnFace(context, 'moveTo', points, ...start);
-    pointOnFace(context, 'lineTo', points, ...corner);
-    pointOnFace(context, 'lineTo', points, ...end);
+    context.moveTo(...start);
+    context.lineTo(...corner);
+    context.lineTo(...end);
   }
-
-  context.strokeStyle = light > 0.35 ? '#ffe33bdb' : '#ffd51bda';
-  context.lineWidth = strokeWidth * 1.7;
+  context.strokeStyle = yellow;
+  context.lineWidth = .065;
   context.stroke();
-  context.strokeStyle = light > 0.35 ? '#fffee9' : '#fff6ae';
-  context.lineWidth = strokeWidth;
-  context.stroke();
+  if (scan || shade) {
+    context.globalAlpha = scan * .29 || shade;
+    context.fillStyle = scan ? '#eaf4ff' : '#100d22';
+    context.fillRect(0, 0, 1, 1);
+  }
   context.restore();
 }
 
@@ -327,9 +320,7 @@ function paintFace(context, face, light) {
   context.lineWidth = finish.marked ? 2 : finish.glass ? 1.12 : 0.86;
   context.stroke();
 
-  if (finish.marked && Math.abs(face.normal.y) < 0.4) {
-    paintBadge(context, points, light);
-  } else if (finish.glass) {
+  if (finish.glass) {
     paintGlass(context, points, finish.glass, light, face.normal.y > 0.4);
   } else if (finish.seams) {
     // The thin inner face edge complements the other visible planes of the cube.
@@ -717,8 +708,11 @@ function buildModel() {
       const x = Math.cos(angle) * reach;
       const z = Math.sin(angle) * reach;
       occupied.push({ x, z, radius: size * 0.60 });
-      box(x, shelf.y + size / 2 + 5, z,
-        size, size, size * 0.68, badgeMaterial, (angle - Math.PI / 2) * 0.33, { shelf: level });
+      const y = shelf.y + size / 2 + 5;
+      ornamentBounds.push({ x, y, z, radius: size * .60, halfHeight: size / 2, marked: true });
+      const point = vertex(x, y, z + size * .28, level);
+      objects.push({ point, badge: true });
+      lights.push({ point, radius: BADGE_SIZE * 1.23, opacity: .58, phase: x + y + z });
     }
     for (const [angle, distance, rise, size] of gems) {
       const reach = shelf.radius * distance;
@@ -1203,8 +1197,8 @@ function createTextureAtlas(model, spheres, caps, shadow) {
   const ground = sprite(shadow);
   const finishes = new Map();
   const tileSize = 64;
+  const badge = pack(tileSize, tileSize, (context) => paintBadge(context, tileSize, tileSize));
   const corners = faceCorners.map(([x, y]) => ({ x: x * tileSize, y: y * tileSize, worldY: 1 - y }));
-  const markedCorners = [corners[3], corners[2], corners[1], corners[0]];
   const starScale = 4;
   const starCorners = corners.map((point) => ({ x: point.x / starScale, y: point.y / starScale }));
 
@@ -1217,17 +1211,16 @@ function createTextureAtlas(model, spheres, caps, shadow) {
         finish, shade, points: star ? starCorners : corners,
         rear: kind === 'rear', normal: { y: kind === 'top' ? 1 : 0 },
       };
-      if (kind === 'mark') bareFace.points = markedCorners;
       paintFace(context, bareFace, 0);
     });
     const shades = (kind) => finish.colors.map((_, shade) => bake(kind, shade));
     finishes.set(finish, {
-      side: shades(finish.marked ? 'mark' : 'side'),
+      side: shades('side'),
       top: finish.glass ? shades('top') : null,
       rear: finish.glass && !finish.glass.surfaceOnly ? bake('rear') : null,
     });
   }
-  return { canvas, finishes, metal, metalCaps, ground };
+  return { canvas, finishes, metal, metalCaps, ground, badge };
 }
 
 function createDepthRenderer(model, spheres, caps, shadow) {
@@ -1330,13 +1323,8 @@ function createDepthRenderer(model, spheres, caps, shadow) {
     const shade = face.shade + Math.round(light * (finish.emission ? 4 : 2.3));
     const finishTiles = atlas.finishes.get(finish);
     const tile = rear ? finishTiles.rear : (normal.y > 0.4 ? finishTiles.top ?? finishTiles.side : finishTiles.side)[shade];
-    let points = face.points;
-    if (!rear && finish.marked && Math.abs(normal.y) < 0.4) {
-      const [a, b, c, d] = points;
-      points = a.worldY === b.worldY ? [d, c, b, a] : [c, b, a, d];
-    }
     const scan = (shelf?.pose.scan ?? 0) * (finish.marked ? 0.29 : 0.56);
-    triangles(points, tile, scan, shelf?.pose.scanShade ?? 0, poseGlow);
+    triangles(face.points, tile, scan, shelf?.pose.scanShade ?? 0, poseGlow);
   }
 
   function appendBall({ point, crown, radius, capWidth, tone, index }, yaw) {
@@ -1376,6 +1364,11 @@ function createDepthRenderer(model, spheres, caps, shadow) {
     for (const surface of surfaces) {
       if (surface.tone) {
         appendBall(surface, yaw);
+      } else if (surface.badge) {
+        const { point } = surface;
+        const height = BADGE_SIZE / TREE_SCALE_Y;
+        triangles(rectangle(point.x - BADGE_SIZE / 2, point.y - height / 2, BADGE_SIZE, height, point.scale),
+          atlas.badge, (point.shelf?.pose.scan ?? 0) * .29, point.shelf?.pose.scanShade ?? 0, 0);
       } else if (surface.shadow || surface.rear ||
         (surface.finish.glass && !surface.finish.glass.surfaceOnly && !surface.finish.marked)) {
         translucent.push(surface);
@@ -1485,6 +1478,13 @@ export function createVoxelTree() {
           paint.globalAlpha = 1;
         } else if (surface.tone) {
           paintMetal(paint, surface, sprites, caps, yaw, flashLight);
+        } else if (surface.badge) {
+          const { point } = surface;
+          const height = BADGE_SIZE / TREE_SCALE_Y;
+          paint.save();
+          paint.translate(point.x - BADGE_SIZE / 2, point.y - height / 2);
+          paintBadge(paint, BADGE_SIZE, height, point.shelf?.pose.scan, point.shelf?.pose.scanShade);
+          paint.restore();
         } else {
           const poseLight = Math.max(surface.motion?.pose.glow ?? 0, surface.shelf?.pose.glow ?? 0);
           paintFace(paint, surface, surface.rear ? 0 : Math.max(shineAt(surface.worldY), poseLight));

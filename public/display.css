@@ -26,11 +26,22 @@ body.hide-pointer { cursor: none; }
   background: var(--stage-bg);
 }
 
-.tree {
+.tree, .tree-video {
   position: absolute;
   inset: 0;
   inline-size: 100%;
   block-size: 100%;
+}
+
+.tree-video {
+  object-fit: contain;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.stage[data-video-phase="calm"] .tree-video[data-clip="calm"],
+.stage[data-video-phase="dance"] .tree-video[data-clip="dance"] {
+  opacity: 1;
 }
 
 .sector {

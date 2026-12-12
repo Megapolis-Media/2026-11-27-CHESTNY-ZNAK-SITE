@@ -1,0 +1,25 @@
+config_version=5
+
+[application]
+config/name="Wish Tree — Native Display"
+run/main_scene="res://display.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+
+[display]
+window/size/viewport_width=648
+window/size/viewport_height=1152
+window/size/window_width_override=486
+window/size/window_height_override=864
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=2
+
+[shader_globals]
+
+tree_time={
+"type": "float",
+"value": 0.0
+}

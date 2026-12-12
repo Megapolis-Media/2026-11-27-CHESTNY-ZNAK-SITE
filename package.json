@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
+    "display:3d": "node scripts/launch-3d.mjs",
     "build:portable": "node scripts/build-portable.mjs"
   },
   "engines": {

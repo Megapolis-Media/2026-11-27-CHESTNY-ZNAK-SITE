@@ -39,6 +39,7 @@ coverage/
 .next/
 .nuxt/
 .cache/
+.godot/
 .turbo/
 .parcel-cache/
 .venv/

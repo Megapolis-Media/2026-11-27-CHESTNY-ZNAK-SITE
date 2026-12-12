@@ -1,18 +1,31 @@
 """Render frame sequences for the fixed-camera metal tree using Blender Cycles."""
 
 from bisect import bisect_right
+import argparse
+import json
 import math
+import shutil
 import sys
 from pathlib import Path
 
 import bpy
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 
-IDLE_SECONDS = 3
+IDLE_SECONDS = 2
+SOURCE_IDLE_SECONDS = 3
 DANCE_SECONDS = 5
+DANCE_BRIDGE = .625
+TIER_POSE_STEPS = 4
 STRAY_DASHES = ('Orbit dash 158', 'Orbit dash 159')
+
+
+def is_dark_orbit_dash(obj):
+    return obj.name.startswith('Orbit dash ') and any(
+        slot.material and slot.material.name == 'Helix · silver dashes'
+        for slot in obj.material_slots
+    )
 
 
 def smooth(value):
@@ -26,10 +39,11 @@ def set_frame(scene, frame):
 
 
 def remove_stray_dashes(scene):
-    for name in STRAY_DASHES:
-        obj = scene.objects.get(name)
-        if obj is not None:
+    for obj in list(scene.objects):
+        if obj.name in STRAY_DASHES:
             bpy.data.objects.remove(obj, do_unlink=True)
+        elif is_dark_orbit_dash(obj):
+            obj.hide_render = True
 
 
 def drive_phase(socket, scene, expression):
@@ -104,6 +118,99 @@ def helix_path(helix):
     return at
 
 
+def prepare_garland(scene, helix):
+    tiers = [[] for _ in range(5)]
+    for obj in scene.objects:
+        if obj.get('radial factor', 1) > 1 and obj.parent and obj.parent.name.startswith('shelf_'):
+            base = obj.location.copy()
+            radial = Vector((base.x, base.y, 0)).normalized()
+            tiers[int(obj.parent.name[-1]) - 1].append((obj, base, radial))
+    if not all(tiers):
+        raise RuntimeError('The source scene must contain five outer cube rims.')
+
+    mask = bpy.data.node_groups['Gold edge mask | rounded curvature + noise']
+    output = next(node for node in mask.nodes if node.type == 'GROUP_OUTPUT')
+    alpha = mask.nodes.new('ShaderNodeObjectInfo').outputs['Alpha']
+    amplitude = math_node(mask, 'SUBTRACT', 'Lift from the radial wave', 1, alpha)
+    gain = math_node(mask, 'MULTIPLY_ADD', 'Stronger edge glow at the crest', amplitude, .95)
+    gain.node.inputs[2].default_value = 1
+    for name in ('Warm core', 'Gold coverage'):
+        target = output.inputs[name]
+        original = target.links[0].from_socket
+        mask.links.new(math_node(mask, 'MULTIPLY', 'Glints follow the cubes', original, gain), target)
+
+    by_name = {}
+    for obj in scene.objects:
+        if obj.name.startswith('Ball '):
+            by_name.setdefault(obj.name.split(' · ', 1)[0], []).append(obj)
+    balls = []
+    clearance = []
+    for group in by_name.values():
+        ball = next((obj for obj in group if 'source_radius' in obj), None)
+        if ball is None:
+            continue
+        location = ball.matrix_world.translation
+        radius = ball.dimensions.length / (2 * math.sqrt(3))
+        clearance.append((math.hypot(location.x, location.y), location.z, radius + .10))
+        balls.append([(obj, obj.location.copy()) for obj in group if obj.parent == ball.parent])
+
+    coils = [obj for obj in scene.objects if obj.type == 'CURVE' and obj.name in
+             ('Helix · gold body', 'Helix · pale core', 'Helix · fine light trail')]
+    widened = helix.copy()
+    widened.data = helix.data.copy()
+    clearance_by_point = []
+    for point in helix.data.splines[0].points:
+        r = math.hypot(point.co.x, point.co.y)
+        needed = max((distance + math.sqrt(radius ** 2 - (point.co.z - z) ** 2)
+                      for distance, z, radius in clearance if abs(point.co.z - z) < radius), default=r)
+        clearance_by_point.append(max(.08, needed - r))
+    # Ease the profile of the wider spiral while staying outside protruding ornaments.
+    for index in range(len(clearance_by_point) - 2, -1, -1):
+        clearance_by_point[index] = max(clearance_by_point[index], clearance_by_point[index + 1] - .045)
+    for index in range(1, len(clearance_by_point)):
+        clearance_by_point[index] = max(clearance_by_point[index], clearance_by_point[index - 1] - .045)
+    coil_points = []
+    for obj in coils + [widened]:
+        for point, extra in zip(obj.data.splines[0].points, clearance_by_point):
+            start = point.co.copy()
+            direction = Vector((start.x, start.y, 0)).normalized()
+            if obj == widened:
+                point.co.xyz += direction * extra
+            else:
+                coil_points.append((point, start, direction * extra))
+    wide_path = helix_path(widened)
+    bpy.data.objects.remove(widened, do_unlink=True)
+
+    dashes = [(obj, obj.scale.copy()) for obj in scene.objects if obj.name.startswith('Orbit dash ')]
+
+    def apply(phase, weight, sector=None, pose=0):
+        for index, tier in enumerate(tiers):
+            for obj, base, radial in tier:
+                angle = math.atan2(radial.y, radial.x)
+                crest = (.5 + .5 * math.cos(angle - phase + index * .57)) ** 4
+                wave = weight * crest
+                pulse = pose if index == sector else 0
+                offset = wave * (.105 - index * .009) + pulse * (.21 - index * .015)
+                obj.location = base + radial * offset
+                obj.color[3] = max(0, 1 - wave - pulse)
+
+        for index, group in enumerate(balls):
+            offset = index * 2.39996323
+            shift = weight * Vector((.022 * math.sin(phase + offset),
+                                   .016 * math.cos(phase + offset),
+                                   .039 * math.sin(phase + offset + .65)))
+            for obj, base in group:
+                obj.location = base + shift
+        for obj in coils:
+            obj.rotation_euler.z = phase * weight
+        for point, start, widening in coil_points:
+            point.co.xyz = start.xyz + widening * weight
+        for index, (obj, scale) in enumerate(dashes):
+            obj.scale = scale * (1 + weight * .23 * math.sin(index * .17 - phase))
+
+    return apply, wide_path, tiers
+
+
 def prepare_motion(scene):
     neutral = scene.timeline_markers['Neutral source pose'].frame
     dance_start = scene.timeline_markers['Dance'].frame
@@ -134,6 +241,7 @@ def prepare_motion(scene):
 
     helix = scene.objects['Helix · gold body']
     path = helix_path(helix)
+    garland, wide_path, tiers = prepare_garland(scene, helix)
     # Four identical sets take turns on each quarter of the spiral.
     cohort = 4
     stride = len(sparks) // cohort
@@ -147,7 +255,7 @@ def prepare_motion(scene):
     scene['video_orbit_phase'] = 0.0
     configure_loop_shaders(scene, helix)
 
-    def sample(elapsed, dancing=False):
+    def sample(elapsed, dancing=False, sector=None, pose=0):
         if dancing:
             progress = elapsed / DANCE_SECONDS
             strength = smooth(progress / .16) * smooth((1 - progress) / .20)
@@ -156,32 +264,45 @@ def prepare_motion(scene):
             blend = frame - index
             for obj, first, second in zip(performers, dance_poses[index], dance_poses[index + 1]):
                 obj.matrix_basis = rest[obj].lerp(first.lerp(second, blend), strength)
-            # Fit two forward passes into the dance, keeping the idle speed at both ends.
-            phase_time = elapsed + (2 * IDLE_SECONDS - DANCE_SECONDS) * smooth(progress)
+            # Keep the original choreography in the middle and match the new idle
+            # motion at both ends of the clip.
+            phase_time = elapsed + (2 * SOURCE_IDLE_SECONDS - DANCE_SECONDS) * smooth(progress)
+            distance = min(elapsed, DANCE_SECONDS - elapsed)
+            weight = 1 - smooth(distance / DANCE_BRIDGE)
+            edge_time = elapsed if elapsed < DANCE_SECONDS / 2 else elapsed - DANCE_SECONDS
+            turn = math.tau * edge_time / IDLE_SECONDS
+            phase = math.tau * phase_time / SOURCE_IDLE_SECONDS
+            phase += math.tau * edge_time * (1 / IDLE_SECONDS - 1 / SOURCE_IDLE_SECONDS) * weight
         else:
             for obj in performers:
                 obj.matrix_basis = rest[obj]
-            phase_time = elapsed
-        phase = math.tau * (phase_time / IDLE_SECONDS % 1)
+            weight = 1
+            turn = phase = math.tau * elapsed / IDLE_SECONDS
+        phase %= math.tau
         scene['video_orbit_phase'] = phase
         scene.update_tag()
+        garland(turn, weight, sector, pose)
+        rotation = Matrix.Rotation(turn * weight, 3, 'Z')
 
         for index, obj in enumerate(air):
             offset = index * 2.39996323
             radius = .034 + (index % 5) * .007
             obj.location = rest[obj].translation + radius * Vector((math.cos(phase + offset) - math.cos(offset),
                            math.sin(phase + offset) - math.sin(offset), 0))
+            obj.scale = rest[obj].to_scale() * (1 + weight * .22 * (math.sin(phase + offset) - math.sin(offset)))
 
         for obj in rings:
             obj.rotation_euler.z = -phase / len(obj.data.splines)
 
         for index, obj in enumerate(sparks):
             fraction = (index / len(sparks) + phase / (cohort * math.tau)) % 1
-            obj.location = path(fraction)
+            obj.location = path(fraction).lerp(wide_path(fraction), weight)
+            if weight:
+                obj.location = rotation @ obj.location
             fade = smooth(fraction / .035) * smooth((1 - fraction) / .045)
             obj.scale = (max(fade, .0001),) * 3
 
-    return sample
+    return sample, tiers
 
 
 def configure(scene, percentage, samples):
@@ -220,11 +341,51 @@ def render_frame(scene, path, badges):
         temporary.replace(path)
 
 
-def render_clips(directory, fps, percentage, samples):
+def camera_effect_bounds(scene, obj):
+    projected = [world_to_camera_view(scene, scene.camera, obj.matrix_world @ Vector(vertex))
+                 for vertex in obj.bound_box]
+    left = min(point.x for point in projected)
+    right = max(point.x for point in projected)
+    top = 1 - max(point.y for point in projected)
+    bottom = 1 - min(point.y for point in projected)
+    return (left + right) / 2, (top + bottom) / 2, (right - left) / 2
+
+
+def render_tier_poses(directory, scene, sample, tiers, badges):
+    target = directory / 'poses'
+    target.mkdir(exist_ok=True)
+    width = scene.render.resolution_x * scene.render.resolution_percentage // 100
+    height = scene.render.resolution_y * scene.render.resolution_percentage // 100
+    anchors = []
+    for sector, tier in enumerate(tiers):
+        sample(0, sector=sector, pose=1)
+        bpy.context.view_layer.update()
+        projected = [world_to_camera_view(scene, scene.camera, obj.matrix_world @ Vector(vertex))
+                     for obj, _, _ in tier for vertex in obj.bound_box]
+        x0 = max(0, math.floor(min(point.x for point in projected) * width) - 65)
+        x1 = min(width, math.ceil(max(point.x for point in projected) * width) + 65)
+        y0 = max(0, math.floor((1 - max(point.y for point in projected)) * height) - 60)
+        y1 = min(height, math.ceil((1 - min(point.y for point in projected)) * height) + 60)
+        anchors.append([x0, y0, x1, y1])
+        for step in range(1, TIER_POSE_STEPS + 1):
+            sample(0, sector=sector, pose=step / TIER_POSE_STEPS)
+            render_frame(scene, target / f'{sector + 1}-{step}.png', badges)
+            print(f'TIER_POSE {sector + 1} {step}/{TIER_POSE_STEPS}', flush=True)
+    sample(0, sector=-1)
+    bpy.context.view_layer.update()
+    star = camera_effect_bounds(scene, scene.objects['Star lattice · four corners'])[:2]
+    glints = [camera_effect_bounds(scene, obj) for obj in scene.objects if obj.name.startswith('Gold flare ')]
+    (target / 'layout.json').write_text(json.dumps({
+        'width': width, 'height': height, 'star': star,
+        'steps': TIER_POSE_STEPS, 'tiers': anchors, 'glints': glints,
+    }))
+
+
+def render_clips(directory, fps, percentage, samples, previous_dance=None):
     scene = bpy.context.scene
     remove_stray_dashes(scene)
     configure(scene, percentage, samples)
-    sample = prepare_motion(scene)
+    sample, tiers = prepare_motion(scene)
     badges = [obj for obj in scene.objects if 'badge_ref_size' in obj]
 
     directory.mkdir(parents=True, exist_ok=True)
@@ -237,15 +398,23 @@ def render_clips(directory, fps, percentage, samples):
             if path.exists():
                 continue
             if name == 'dance' and index == 0:
-                temporary = path.with_suffix('.partial.png')
-                temporary.write_bytes((directory / 'calm' / path.name).read_bytes())
-                temporary.replace(path)
+                shutil.copyfile(directory / 'calm' / path.name, path)
+            elif (name == 'dance' and previous_dance is not None
+                  and DANCE_BRIDGE <= index / fps <= DANCE_SECONDS - DANCE_BRIDGE):
+                shutil.copyfile(previous_dance / path.name, path)
             else:
                 sample(index / fps, dancing=name == 'dance')
                 render_frame(scene, path, badges)
             print(f'VIDEO_FRAME {name} {index + 1}/{count}', flush=True)
+    render_tier_poses(directory, scene, sample, tiers, badges)
 
 
 if __name__ == '__main__':
-    output, fps_arg, percentage_arg, samples_arg = sys.argv[sys.argv.index('--') + 1:]
-    render_clips(Path(output), int(fps_arg), int(percentage_arg), int(samples_arg))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path)
+    parser.add_argument('fps', type=int)
+    parser.add_argument('percentage', type=int)
+    parser.add_argument('samples', type=int)
+    parser.add_argument('--previous-dance', type=Path)
+    args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
+    render_clips(args.directory, args.fps, args.percentage, args.samples, args.previous_dance)

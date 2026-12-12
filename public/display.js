@@ -1,10 +1,12 @@
 import { createTreeScene } from './tree-scene.js';
 import { createVideoTree } from './video-tree.js';
+import { SELECTION_MS } from './tree-timing.js';
 
 const byId = (id) => document.getElementById(id);
 const stage = byId('stage');
 const options = new URLSearchParams(location.search);
-const scene = options.get('renderer') === 'video'
+const videoDisplay = options.get('renderer') === 'video';
+const scene = videoDisplay
   ? createVideoTree(stage, byId('tree'))
   : createTreeScene(byId('tree'));
 const sectorLabel = byId('sector');
@@ -31,7 +33,6 @@ const MAX_NUMBER = NUMBERS_PER_SECTOR * SECTOR_COUNT;
 const DEFAULT_BACKGROUND_BRIGHTNESS = 54;
 const REEL_INTERVALS = [214, 172, 137];
 const REEL_PHASES = [.15, .44, .77];
-const SELECTION_MS = 1250;
 const EARLY_STOP_ROLL_MS = 200;
 const BRAKE_TIMES = [760, 1120, 1490];
 const BRAKE_SETTLE_MS = 130;
@@ -163,7 +164,7 @@ function previewDigits() {
 function startDraw(time) {
   const now = Date.now();
   const startedAt = Number.isFinite(state.drawStartedAt) ? state.drawStartedAt : now;
-  const start = time - Math.max(0, now - startedAt);
+  const start = time + startedAt - now;
   const drawSeed = seed(state.drawId ?? state.drawStartedAt);
   const wheels = previewDigits().map((digits, index) => {
     const offset = (drawSeed >>> (index * 7)) % digits.length;
@@ -185,6 +186,14 @@ function startDraw(time) {
   announcement.textContent = '';
   stage.dataset.result = 'false';
   updateDraw(time);
+}
+
+function updateSectorLabel(now) {
+  const focused = state.sector !== null && (state.mode === 'drawing' || state.mode === 'result');
+  const delay = reducedMotion.matches ? 0 : 650;
+  const nameVisible = !videoDisplay || now >= state.drawStartedAt + delay;
+  const visible = String(focused && nameVisible);
+  if (stage.dataset.focused !== visible) stage.dataset.focused = visible;
 }
 
 function rollPosition(wheel, time) {
@@ -220,7 +229,7 @@ function updateDraw(time) {
   }
 
   if (lottery.rollVisibleAt === undefined) {
-    if (!reducedMotion.matches && time < lottery.rollAt) {
+    if (time < lottery.rollAt) {
       if (stage.dataset.reels !== 'selecting') stage.dataset.reels = 'selecting';
       return;
     }
@@ -378,7 +387,7 @@ function consumeState(packet) {
     sectorName.textContent = `Сектор ${state.sector} `;
     sectorRange.textContent = `${first}–${first + NUMBERS_PER_SECTOR - 1}`;
   }
-  stage.dataset.focused = String(focused);
+  updateSectorLabel(Date.now());
   stage.dataset.mode = state.mode;
   const hasResult = state.mode === 'result'
     && Number.isInteger(state.number) && state.number >= 1 && state.number <= MAX_NUMBER;
@@ -387,7 +396,10 @@ function consumeState(packet) {
   if (state.mode === 'drawing') {
     if (!sameDraw || lottery.brakes) startDraw(performance.now());
   } else if (hasResult) {
-    if (sameDraw && !reducedMotion.matches && !document.hidden) {
+    const selectionInProgress = videoDisplay && Number.isFinite(state.drawStartedAt)
+      && Date.now() < state.drawStartedAt + SELECTION_MS;
+    if ((sameDraw || selectionInProgress) && !reducedMotion.matches && !document.hidden) {
+      if (!sameDraw) startDraw(performance.now());
       if (!lottery.brakes) {
         lottery.resultQueued = true;
         updateDraw(performance.now());
@@ -438,6 +450,7 @@ function audioFor(time) {
 
 function render(time) {
   updateDraw(time);
+  updateSectorLabel(Date.now());
   if (stage.dataset.result === 'true' && time >= pageDeadline && resultPages.length) {
     showResultPage((currentPage + 1) % resultPages.length, time);
   }

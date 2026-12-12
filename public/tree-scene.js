@@ -594,11 +594,11 @@ function corners(context, x, y, halfWidth, halfHeight, size) {
   context.stroke();
 }
 
-export function drawSpaceScan(context, width, height, time, strength, reducedMotion) {
+export function drawSpaceScan(context, width, height, time, strength, reducedMotion, track) {
   const phase = time / SPACE_SCAN_PERIOD;
   const progress = reducedMotion ? .5 : cycle(phase);
-  const direction = reducedMotion ? 0 : sway(phase);
-  const y = height * (.05 + .9 * progress);
+  const direction = track?.direction ?? (reducedMotion ? 0 : sway(phase));
+  const y = height * (track?.position ?? (.05 + .9 * progress));
   const unit = Math.min(width, height * .64);
   const haloHeight = unit * .11;
   const coreHeight = Math.max(2.6, unit * .0092);

@@ -13,7 +13,8 @@ const files = new Set([
   '/visualizers.js', '/favicon.svg',
   '/moderator.html', '/moderator.css', '/moderator.js', '/wishes.js', '/event-icon.svg',
   '/display.html', '/display.css', '/display.js', '/tree-scene.js', '/voxel-tree.js', '/voxel-audio.js',
-  '/video-tree.js', '/tree-video-poster.png',
+  '/video-tree.js', '/tree-timing.js', '/tree-tier-motion.js', '/tree-video-poster.png',
+  '/tree-tiers.json', ...Array.from({ length: 5 }, (_, index) => `/tree-tier-${index + 1}.webp`),
 ]);
 const videoFiles = new Set(['/tree-video-calm.mp4', '/tree-video-dance.mp4']);
 const pages = new Map([
@@ -28,6 +29,8 @@ const mimeTypes = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.json': 'application/json; charset=utf-8',
 };
 
 if (!Number.isInteger(port) || port < (portable ? 0 : 1) || port > 65535) {

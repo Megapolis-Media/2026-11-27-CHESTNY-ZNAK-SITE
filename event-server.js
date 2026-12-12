@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { VIDEO_LOOP_MS } from './public/tree-timing.js';
 
 const eventPaths = new Map([
   ['/api/event', 'GET'],
@@ -26,7 +27,6 @@ const maximumAudioBytes = 128 * 1024;
 const maximumStreams = 48;
 const heartbeatMs = 15000;
 const danceDurationMs = 5000;
-const videoLoopMs = 3000;
 export const videoDisplayEnabled = (process.env.WISH_TREE_VIDEO ?? '1') === '1';
 const testAudioIntervalMs = 45;
 const testFrame = {
@@ -49,7 +49,7 @@ let state = {
   backgroundBrightness: 54,
   ...clearDraw,
   ...clearDance,
-  ...(videoDisplayEnabled ? { videoIdleStartedAt: Date.now() } : {}),
+  ...(videoDisplayEnabled ? { videoIdleStartedAt: Date.now(), videoHoldStartedAt: null } : {}),
   drawId: 0,
   tableCount: 0,
   tableName: '',
@@ -260,12 +260,20 @@ function requireChoice(value, choices, message) {
   return value;
 }
 
+function nextVideoBoundary(now) {
+  const start = state.videoIdleStartedAt;
+  return start + (Math.floor((now - start) / VIDEO_LOOP_MS) + 1) * VIDEO_LOOP_MS;
+}
+
+function calmVideo(now) {
+  if (!videoDisplayEnabled) return {};
+  const held = state.videoHoldStartedAt !== null && now >= state.videoHoldStartedAt;
+  return { videoHoldStartedAt: null, ...(held ? { videoIdleStartedAt: now } : {}) };
+}
+
 function beginDance() {
   const now = Date.now();
-  const elapsed = now - state.videoIdleStartedAt;
-  const danceStartedAt = videoDisplayEnabled
-    ? state.videoIdleStartedAt + (Math.floor(elapsed / videoLoopMs) + 1) * videoLoopMs
-    : now;
+  const danceStartedAt = videoDisplayEnabled ? nextVideoBoundary(now) : now;
   const danceEndsAt = danceStartedAt + danceDurationMs;
   const timer = setTimeout(() => {
     void enqueueChange(() => {
@@ -289,7 +297,10 @@ function setMode(mode) {
     throw new EventError(409, 'Сначала верните сцену в спокойный режим.');
   }
   if (mode === 'dance') return beginDance();
-  return updateState({ mode, scanStartedAt: mode === 'scan' ? Date.now() : null });
+  const now = Date.now();
+  if (mode === 'calm') return updateState({ mode, scanStartedAt: null, ...calmVideo(now) });
+  const start = videoDisplayEnabled ? nextVideoBoundary(now) : now;
+  return updateState({ mode, scanStartedAt: start, ...(videoDisplayEnabled ? { videoHoldStartedAt: start } : {}) });
 }
 
 function beginDraw(sector) {
@@ -299,9 +310,12 @@ function beginDraw(sector) {
   if (state.mode !== 'calm' && state.mode !== 'scan') {
     throw new EventError(409, 'Розыгрыш доступен в спокойном режиме или после сканирования.');
   }
+  const now = Date.now();
+  const hold = videoDisplayEnabled ? state.videoHoldStartedAt ?? nextVideoBoundary(now) : null;
   return updateState({
     ...clearDraw, mode: 'drawing', scanStartedAt: null, sector,
-    drawId: state.drawId + 1, drawStartedAt: Date.now(),
+    drawId: state.drawId + 1, drawStartedAt: Math.max(now, hold ?? now),
+    ...(videoDisplayEnabled ? { videoHoldStartedAt: hold } : {}),
   });
 }
 
@@ -379,7 +393,7 @@ async function applyAction(action) {
       return stopDraw(action.drawId);
     case 'reset':
       if (state.mode === 'dance') throw new EventError(409, 'Танец завершится автоматически.');
-      return updateState({ mode: 'calm', scanStartedAt: null, ...clearDraw });
+      return updateState({ mode: 'calm', scanStartedAt: null, ...clearDraw, ...calmVideo(Date.now()) });
     case 'voice':
       if (typeof action.enabled !== 'boolean') throw new EventError(400, 'Укажите, включён ли голос.');
       return updateState({ voice: action.enabled });

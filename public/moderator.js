@@ -111,8 +111,9 @@ function renderControls() {
   voiceVisualizer.disabled = !ready;
   orientationButtons.forEach((button) => setPressed(button, state?.orientation === Number(button.dataset.orientation), !ready));
   aspectButtons.forEach((button) => setPressed(button, state?.aspect === button.dataset.aspect, !ready));
-  backgroundBrightness.disabled = !connected || !state || Number.isFinite(state.videoIdleStartedAt);
-  backgroundBrightness.title = Number.isFinite(state?.videoIdleStartedAt) ? 'Яркость фона записана в видео' : '';
+  const videoMode = Number.isFinite(state?.videoIdleStartedAt);
+  backgroundBrightness.closest('.background-brightness').hidden = videoMode;
+  backgroundBrightness.disabled = !connected || !state || videoMode;
 
   const active = audio.active;
   const testing = Boolean(state?.testAudio);

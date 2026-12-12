@@ -27,7 +27,7 @@ const maximumStreams = 48;
 const heartbeatMs = 15000;
 const danceDurationMs = 5000;
 const videoLoopMs = 3000;
-export const videoDisplayEnabled = process.env.WISH_TREE_VIDEO === '1';
+export const videoDisplayEnabled = (process.env.WISH_TREE_VIDEO ?? '1') === '1';
 const testAudioIntervalMs = 45;
 const testFrame = {
   level: 0,

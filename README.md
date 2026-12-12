@@ -49,7 +49,7 @@ npm start
 Для повторного рендера используйте металлическую сцену с маркерами `Neutral source pose`, `Dance` и `Return to idle`. Скрипт Blender 4.4 использует OptiX и сохраняет PNG по кадрам в `work`. Для новой версии движения задайте новый каталог кадров. Частота кодирования MP4 должна совпадать с параметром частоты кадров скрипта.
 
 ```powershell
-blender --background 'metal.blend' --python-exit-code 17 --python tools/Render-WishTreeVideo.py -- 'work/video-frames-forward' 24 150 20
+blender --background 'metal.blend' --python-exit-code 17 --python tools/Render-WishTreeVideo.py -- 'work/video-frames-forward' 24 150 20 --snow-texture 'tools/assets/wish-tree-pdf-snow.png'
 foreach ($clip in 'calm', 'dance') {
     ffmpeg -y -framerate 24 -start_number 0 -i "work/video-frames-forward/$clip/%04d.png" -an -c:v libx264 -preset slow -level:v 5.0 -qp 12 -g 1 -bf 0 -x264-params 'ipratio=1:pbratio=1:aq-mode=0:mbtree=0' -color_primaries bt709 -colorspace bt709 -color_trc bt709 -vf 'scale=out_color_matrix=bt709,setsar=1' -pix_fmt yuv420p -movflags +faststart "public/tree-video-$clip.mp4"
 }
@@ -57,7 +57,9 @@ Copy-Item 'work/video-frames-forward/calm/0000.png' 'public/tree-video-poster.pn
 python tools/pack-wish-tree-tiers.py 'work/video-frames-forward/poses' public
 ```
 
-Для упаковки фрагментов ярусов в WebP нужен Python с Pillow. Если меняется только фоновое движение, к команде Blender можно добавить `--previous-dance '<каталог PNG прежнего танца>'`. Рендер обновит по 0,625 с на стыках с фоном и переиспользует кадры в середине при тех же настройках камеры, декора, частоты и разрешения.
+Для упаковки фрагментов ярусов в WebP нужен Python с Pillow. Если меняется только фоновое движение, к команде Blender можно добавить `--previous-dance '<каталог PNG прежнего танца>'`. Рендер обновит по 0,625 с на стыках с фоном и переиспользует кадры в середине при тех же настройках камеры, снега, декора, частоты и разрешения.
+
+Фотография снега извлечена из `ёлка.pdf`. Для повторного извлечения используется `python tools/Prepare-WishTreeSnow.py 'ёлка.pdf' 'work/snow-plate.png'` с PyMuPDF, NumPy и Pillow. Если меняется только снег и есть готовые PNG исходной анимации, добавьте `--region-top 1170` к рендеру в новый каталог. Соберите его с готовыми кадрами командой `python tools/Combine-WishTreeRegion.py 'work/video-frames-forward' 'work/new-snow-lower' 'work/video-frames-snow'`. Затем закодируйте ролики и упакуйте позы из `work/video-frames-snow`.
 
 Скрипт `tools/Match-WishTreeLogos.py` приводит таблички к палитре PDF и единому видимому размеру 56 × 56 пикселей при высоте кадра 1280 пикселей. Аргументы после `--` задают версию `metal` или `pdf`, путь к копии `.blend` и путь к контрольному PNG (`-`, чтобы пропустить PNG).
 

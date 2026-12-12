@@ -323,6 +323,116 @@ def configure(scene, percentage, samples):
     scene.render.use_persistent_data = True
 
 
+def add_snow_bounce(scene, graph, plate):
+    position = graph.nodes.new('ShaderNodeNewGeometry').outputs['Position']
+    vector_length = graph.nodes.new('ShaderNodeVectorMath')
+    vector_length.operation = 'LENGTH'
+    vector_length.label = 'Distance from the tree trunk'
+    graph.links.new(position, vector_length.inputs[0])
+    radius = vector_length.outputs['Value']
+
+    def smooth_range(socket, low, high, start, end, label):
+        ramp = graph.nodes.new('ShaderNodeMapRange')
+        ramp.label = label
+        ramp.interpolation_type = 'SMOOTHERSTEP'
+        ramp.inputs['From Min'].default_value = low
+        ramp.inputs['From Max'].default_value = high
+        ramp.inputs['To Min'].default_value = start
+        ramp.inputs['To Max'].default_value = end
+        graph.links.new(socket, ramp.inputs['Value'])
+        return ramp.outputs['Result']
+
+    bounce = smooth_range(radius, 1.1, 5.6, .54, 0, 'Broad warm light under the tree')
+    offsets = []
+    for ring_radius in (1.52, 2.14, 2.49):
+        distance = math_node(graph, 'SUBTRACT', 'Distance from a gold ring', radius, ring_radius)
+        offsets.append(math_node(graph, 'ABSOLUTE', 'Radius of ring spill', distance, 0))
+    nearest = math_node(graph, 'MINIMUM', 'Adjacent light rings', offsets[0], offsets[1])
+    nearest = math_node(graph, 'MINIMUM', 'Nearest light ring', nearest, offsets[2])
+    reflected = smooth_range(nearest, .06, .58, .43, 0, 'Soft gold reflected across the snow')
+    intensity = math_node(graph, 'ADD', 'Light from the tree and rings', bounce, reflected)
+
+    grain = graph.nodes.new('ShaderNodeRGBToBW')
+    grain.label = 'Photo relief and snow grains'
+    graph.links.new(plate.outputs['Color'], grain.inputs[0])
+    crest_mask = smooth_range(grain.outputs[0], .285, .65, 0, 1.35, 'Bright crests reflect gold, valleys keep their shadows')
+    relief = graph.nodes.new('ShaderNodeBump')
+    relief.label = 'Surface directions from the photographed snow relief'
+    relief.inputs['Strength'].default_value = .58
+    relief.inputs['Distance'].default_value = .095
+    graph.links.new(grain.outputs[0], relief.inputs['Height'])
+
+    light_vector = graph.nodes.new('ShaderNodeVectorMath')
+    light_vector.operation = 'SUBTRACT'
+    light_vector.inputs[0].default_value = (0, 0, .85)
+    graph.links.new(position, light_vector.inputs[1])
+    direction = graph.nodes.new('ShaderNodeVectorMath')
+    direction.operation = 'NORMALIZE'
+    graph.links.new(light_vector.outputs[0], direction.inputs[0])
+    facing = graph.nodes.new('ShaderNodeVectorMath')
+    facing.operation = 'DOT_PRODUCT'
+    graph.links.new(direction.outputs[0], facing.inputs[0])
+    graph.links.new(relief.outputs['Normal'], facing.inputs[1])
+    illuminated = smooth_range(facing.outputs['Value'], .08, .68, .45, 1.2, 'Slopes facing the tree catch more light')
+    intensity = math_node(graph, 'MULTIPLY', 'Light on the snowy crests', intensity, crest_mask)
+    intensity = math_node(graph, 'MULTIPLY', 'Light follows the surface', intensity, illuminated)
+
+    axis = graph.nodes.new('ShaderNodeSeparateXYZ')
+    graph.links.new(position, axis.inputs[0])
+    angle = math_node(graph, 'ARCTAN2', 'Bearing around the tree', axis.outputs['Y'], axis.outputs['X'])
+    turn = graph.nodes.new('ShaderNodeValue')
+    drive_phase(turn.outputs[0], scene, 'theta')
+    travel = math_node(graph, 'SUBTRACT', 'Moving light on the snow', angle, turn.outputs[0])
+    crest = math_node(graph, 'COSINE', 'Warm reflection passes around the rings', travel, 0)
+    variation = math_node(graph, 'MULTIPLY', 'Reflected light variation', crest, .16)
+    variation = math_node(graph, 'ADD', 'Reflected light baseline', variation, 1)
+
+    tint = graph.nodes.new('ShaderNodeMixRGB')
+    tint.label = 'Warm reflection in the PDF snow'
+    tint.blend_type = 'ADD'
+    tint.inputs[2].default_value = (1, .61, .24, 1)
+    graph.links.new(math_node(graph, 'MULTIPLY', 'Per-grain reflection', intensity, variation), tint.inputs[0])
+    graph.links.new(plate.outputs['Color'], tint.inputs[1])
+    return tint.outputs[0]
+
+
+def apply_snow_texture(scene, path):
+    material = bpy.data.materials['Snow · source color and physical surface']
+    graph = material.node_tree
+    source = next(node for node in graph.nodes if node.type == 'TEX_IMAGE')
+    camera_ray = next(node for node in graph.nodes if node.type == 'LIGHT_PATH').outputs['Is Camera Ray']
+    plate = graph.nodes.new('ShaderNodeTexImage')
+    plate.label = 'PDF snow photographed surface'
+    plate.image = bpy.data.images.load(str(path.resolve()))
+    plate.image.pack()
+    plate.extension = source.extension
+    graph.links.new(source.inputs['Vector'].links[0].from_socket, plate.inputs['Vector'])
+    # Compensate for AgX darkening the original sRGB artwork on the camera pass.
+    emission = next(node for node in graph.nodes if node.type == 'EMISSION')
+    emission.inputs['Strength'].default_value = 1.40
+    bounce = add_snow_bounce(scene, graph, plate)
+
+    # Preserve the original material for rays reflected in the ornaments.
+    for channel in ('Color', 'Alpha'):
+        start = source.outputs[channel]
+        destinations = [link.to_socket for link in start.links]
+        choose = graph.nodes.new('ShaderNodeMixRGB')
+        choose.label = f'PDF {channel.lower()} for camera rays'
+        graph.links.new(camera_ray, choose.inputs[0])
+        graph.links.new(start, choose.inputs[1])
+        graph.links.new(bounce if channel == 'Color' else plate.outputs['Alpha'], choose.inputs[2])
+        for destination in destinations:
+            graph.links.new(choose.outputs[0], destination)
+
+    rings = bpy.data.materials['Snow rings · yellow gold'].node_tree
+    ring_emission = next(node for node in rings.nodes if node.type == 'EMISSION')
+    ring_strength = ring_emission.inputs['Strength'].default_value
+    camera = rings.nodes.new('ShaderNodeLightPath').outputs['Is Camera Ray']
+    boost = math_node(rings, 'MULTIPLY', 'Extra glow from the visible ground rings', camera, ring_strength * .55)
+    glow = math_node(rings, 'ADD', 'Ground ring light', boost, ring_strength)
+    rings.links.new(glow, ring_emission.inputs['Strength'])
+
+
 def render_frame(scene, path, badges):
     if not path.exists():
         camera = scene.camera
@@ -351,7 +461,7 @@ def camera_effect_bounds(scene, obj):
     return (left + right) / 2, (top + bottom) / 2, (right - left) / 2
 
 
-def render_tier_poses(directory, scene, sample, tiers, badges):
+def render_tier_poses(directory, scene, sample, tiers, badges, region_top=None):
     target = directory / 'poses'
     target.mkdir(exist_ok=True)
     width = scene.render.resolution_x * scene.render.resolution_percentage // 100
@@ -367,6 +477,8 @@ def render_tier_poses(directory, scene, sample, tiers, badges):
         y0 = max(0, math.floor((1 - max(point.y for point in projected)) * height) - 60)
         y1 = min(height, math.ceil((1 - min(point.y for point in projected)) * height) + 60)
         anchors.append([x0, y0, x1, y1])
+        if region_top is not None and y1 <= region_top:
+            continue
         for step in range(1, TIER_POSE_STEPS + 1):
             sample(0, sector=sector, pose=step / TIER_POSE_STEPS)
             render_frame(scene, target / f'{sector + 1}-{step}.png', badges)
@@ -381,10 +493,21 @@ def render_tier_poses(directory, scene, sample, tiers, badges):
     }))
 
 
-def render_clips(directory, fps, percentage, samples, previous_dance=None):
+def render_clips(directory, fps, percentage, samples, previous_dance=None, snow_texture=None, region_top=None):
     scene = bpy.context.scene
     remove_stray_dashes(scene)
     configure(scene, percentage, samples)
+    if snow_texture is not None:
+        apply_snow_texture(scene, snow_texture)
+    if region_top is not None:
+        height = scene.render.resolution_y * percentage // 100
+        if not 0 < region_top < height:
+            raise ValueError('The region top must be inside the output frame.')
+        scene.render.use_border = True
+        scene.render.use_crop_to_border = True
+        scene.render.border_min_x = scene.render.border_min_y = 0
+        scene.render.border_max_x = 1
+        scene.render.border_max_y = (height - region_top + .25) / height
     sample, tiers = prepare_motion(scene)
     badges = [obj for obj in scene.objects if 'badge_ref_size' in obj]
 
@@ -406,7 +529,7 @@ def render_clips(directory, fps, percentage, samples, previous_dance=None):
                 sample(index / fps, dancing=name == 'dance')
                 render_frame(scene, path, badges)
             print(f'VIDEO_FRAME {name} {index + 1}/{count}', flush=True)
-    render_tier_poses(directory, scene, sample, tiers, badges)
+    render_tier_poses(directory, scene, sample, tiers, badges, region_top)
 
 
 if __name__ == '__main__':
@@ -416,5 +539,10 @@ if __name__ == '__main__':
     parser.add_argument('percentage', type=int)
     parser.add_argument('samples', type=int)
     parser.add_argument('--previous-dance', type=Path)
+    parser.add_argument('--snow-texture', type=Path)
+    parser.add_argument('--region-top', type=int, help='Render only the rows at and below this top offset.')
     args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
-    render_clips(args.directory, args.fps, args.percentage, args.samples, args.previous_dance)
+    if args.previous_dance and args.region_top:
+        parser.error('A cropped render cannot reuse full-frame dance frames.')
+    render_clips(args.directory, args.fps, args.percentage, args.samples, args.previous_dance,
+                 args.snow_texture, args.region_top)

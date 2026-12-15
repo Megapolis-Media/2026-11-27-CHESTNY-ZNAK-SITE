@@ -3,11 +3,11 @@ const BANDS = 12;
 const GOLD = '#ffdc08';
 const IVORY = '#fffbd1';
 const SPECTRUM_GLASS = [
-  { front: '#ffd719', top: '#fffcbf', side: '#9e7014' },
-  { front: '#ffe40d', top: '#fffecf', side: '#ad8218' },
-  { front: '#fff222', top: '#ffffeb', side: '#ba931e' },
+  { front: '#ffd719', top: '#fffcbf', side: '#b88a30' },
+  { front: '#ffe40d', top: '#fffecf', side: '#c69a39' },
+  { front: '#fff222', top: '#ffffeb', side: '#d1a842' },
 ];
-const SPECTRUM_REFLECTION = { front: '#b7bdc8', top: '#fbfdff', side: '#666c79' };
+const SPECTRUM_REFLECTION = { front: '#c7ced9', top: '#fbfdff', side: '#919cae' };
 const BAND_EDGES = Array.from({ length: BANDS + 1 }, (_, index) => 54 * (8600 / 54) ** (index / BANDS));
 const ORBIT_SPECKS = Array.from({ length: 54 }, (_, index) => {
   const seed = Math.sin((index + 1) * 127.1) * 43758.5453;
@@ -28,6 +28,12 @@ const ORB_LATITUDES = [-60, -39, -19, 0, 19, 39, 60].map((degrees) => {
 const ORB_MERIDIANS = Array.from({ length: 9 }, (_, index) => (
   orbCurve((progress) => spherePoint((progress - 0.5) * Math.PI, index * TAU / 9))
 ));
+const ORB_MIST = [
+  [-0.66, -2.4, 0.73, '246,173,39'],
+  [0.16, -0.5, 0.59, '255,212,105'],
+  [0.72, 0.7, 0.65, '227,159,47'],
+  [-0.23, 2.4, 0.48, '255,228,147'],
+];
 
 function spherePoint(latitude, longitude) {
   const radius = Math.cos(latitude);
@@ -310,6 +316,24 @@ function drawOrbRibbons(ctx, x, y, radius, project, strength, line, bass, mids, 
   ctx.stroke(edge);
 }
 
+function drawOrbMist(ctx, rim, radius, project, strength, bass, mids, treble, time) {
+  const point = {};
+  ctx.save();
+  ctx.clip(rim);
+  for (const [latitude, longitude, spread, tint] of ORB_MIST) {
+    const phase = time * 0.39 + longitude;
+    const tilt = latitude + Math.sin(phase) * (0.10 + mids * 0.09);
+    const drift = longitude + Math.cos(phase * 0.86) * 0.18;
+    const parallel = Math.cos(tilt);
+    project(Math.cos(drift) * parallel, -Math.sin(tilt), Math.sin(drift) * parallel,
+      point, 0.68 + bass * 0.13);
+    const depth = 0.78 + (point.depth + 1) * 0.11;
+    const density = strength * depth * (0.14 + bass * 0.11 + mids * 0.15);
+    glow(ctx, point.x, point.y, radius * spread * (1 + treble * 0.14), tint, density);
+  }
+  ctx.restore();
+}
+
 function drawOrb(ctx, width, height, meter, opacity, time) {
   const size = Math.min(width, height * 0.76);
   const unit = size / 720;
@@ -335,23 +359,14 @@ function drawOrb(ctx, width, height, meter, opacity, time) {
     strength * (0.086 + mids * 0.16));
 
   const volume = ctx.createRadialGradient(x, y, radius * 0.16, x, y, radius * 1.075);
-  volume.addColorStop(0, '#8f7a3109');
-  volume.addColorStop(0.57, '#aa923a15');
-  volume.addColorStop(0.79, '#c6a7362a');
-  volume.addColorStop(0.95, '#e5cc664c');
+  volume.addColorStop(0, '#a2782b17');
+  volume.addColorStop(0.57, '#b48f3e24');
+  volume.addColorStop(0.79, '#c6a73631');
+  volume.addColorStop(0.95, '#e5cc6645');
   volume.addColorStop(1, '#f3d96100');
   ctx.globalAlpha = strength;
   ctx.fillStyle = volume;
   ctx.fillRect(x - radius * 1.075, y - radius * 1.075, radius * 2.15, radius * 2.15);
-
-  ctx.strokeStyle = '#d1b66b';
-  ctx.globalAlpha = strength * (0.10 + mids * 0.07);
-  ctx.lineWidth = line * 0.79;
-  ctx.stroke(backMeridians);
-  ctx.setLineDash([line * 5, line * 6]);
-  ctx.lineDashOffset = -time * 6;
-  ctx.stroke(backLatitudes);
-  ctx.setLineDash([]);
 
   const rim = new Path2D();
   for (const { angle, sine, cosine } of ORB_LONGITUDES) {
@@ -362,6 +377,17 @@ function drawOrb(ctx, width, height, meter, opacity, time) {
     else rim.lineTo(px, py);
   }
   rim.closePath();
+  drawOrbMist(ctx, rim, radius, project, strength, bass, mids, treble, time);
+
+  ctx.strokeStyle = '#d1b66b';
+  ctx.globalAlpha = strength * (0.10 + mids * 0.07);
+  ctx.lineWidth = line * 0.79;
+  ctx.stroke(backMeridians);
+  ctx.setLineDash([line * 5, line * 6]);
+  ctx.lineDashOffset = -time * 6;
+  ctx.stroke(backLatitudes);
+  ctx.setLineDash([]);
+
   ctx.strokeStyle = '#f1d245';
   ctx.globalAlpha = strength * (0.066 + bass * 0.12);
   ctx.lineWidth = line * (10 + bass * 8);
